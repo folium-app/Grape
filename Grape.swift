@@ -58,6 +58,37 @@ public actor GrapeSystem {
     }
     
     public func initializePaths() {
+        struct NintendoDSSystemFile {
+            let `extension`, name: String
+            
+            var concat: String {
+                "\(name).\(`extension`)"
+            }
+        }
+        
+        let filesWithExtensions = [
+            NintendoDSSystemFile(extension: "bin", name: "biosnds7"),
+            // NintendoDSSystemFile(extension: "bin", name: "biosdsi7"),
+            NintendoDSSystemFile(extension: "bin", name: "biosnds9"),
+            // NintendoDSSystemFile(extension: "bin", name: "biosdsi9"),
+            NintendoDSSystemFile(extension: "bin", name: "dsfirmware"),
+            // NintendoDSSystemFile(extension: "bin", name: "dsifirmware"),
+            // NintendoDSSystemFile(extension: "bin", name: "dsinand")
+        ]
+        
+        for filesWithExtension in filesWithExtensions {
+            if let url = Bundle.main.url(forResource: filesWithExtension.name, withExtension: filesWithExtension.`extension`, subdirectory: "system_files/nintendods") {
+                let to = URL.documentsDirectory.appending(component: "Grape").appending(component: "system_data").appending(component: filesWithExtension.concat)
+                if !fileManager.fileExists(atPath: to.path) {
+                    do {
+                        try fileManager.copyItem(at: url, to: to)
+                    } catch {
+                        print(#file, #function, #line, error, error.localizedDescription)
+                    }
+                }
+            }
+        }
+        
         grape.initialize_paths()
     }
     

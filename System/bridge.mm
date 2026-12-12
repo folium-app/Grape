@@ -97,7 +97,7 @@ private:
     uint32_t* buffer;
 };
 
-struct cntnr_g {
+struct cntnr_gr {
     SDL_AudioDeviceID device{0};
     SDL_AudioStream* stream{nullptr};
     
@@ -110,7 +110,7 @@ struct cntnr_g {
     
     std::filesystem::path system_path, artworks_path, games_path, save_states_path, system_data_path;
     std::filesystem::path file_name_without_extension, save_state_url;
-} cntnr_g;
+} cntnr_gr;
 
 enum ConsoleType : int {
     DS = 0,
@@ -129,25 +129,25 @@ uint32_t* grape::icon_from_disc(std::string path) {
 }
 
 void grape::initialize_paths(void) {
-    if (auto grapeDirectoryURL = [GrapeCommon.grapeDirectoryURL.path cStringUsingEncoding:NSUTF8StringEncoding]) {
-        auto grape_path{std::filesystem::path{grapeDirectoryURL}};
-        
-        cntnr_g.system_path = grape_path;
-        cntnr_g.artworks_path = grape_path / "artworks";
-        cntnr_g.games_path = grape_path / "games";
-        cntnr_g.save_states_path = grape_path / "save_states";
-        cntnr_g.system_data_path = grape_path / "system_data";
-    }
+    NSURL* url = [[[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject] URLByAppendingPathComponent:@"Grape"];
+    auto grape_path{std::filesystem::path{[url.path cStringUsingEncoding:NSUTF8StringEncoding]}};
+    
+    cntnr_gr.system_path = grape_path;
+    cntnr_gr.artworks_path = grape_path / "artworks";
+    cntnr_gr.games_path = grape_path / "games";
+    cntnr_gr.save_states_path = grape_path / "save_states";
+    cntnr_gr.system_data_path = grape_path / "system_data";
 }
 
 void grape::initialize_system(void) {
     Config::Load();
     GPU::InitRenderer(0);
     
-    Config::BIOS7Path = cntnr_g.system_data_path / "bios7.bin";
-    Config::BIOS9Path = cntnr_g.system_data_path / "bios9.bin";
-    Config::FirmwarePath = cntnr_g.system_data_path / "firmware.bin";
+    Config::BIOS7Path = cntnr_gr.system_data_path / "biosnds7.bin";
+    Config::BIOS9Path = cntnr_gr.system_data_path / "biosnds9.bin";
+    Config::FirmwarePath = cntnr_gr.system_data_path / "dsfirmware.bin";
     
+    Config::ConsoleType = ConsoleType::DS;
     // Config::DirectBoot = false;
     Config::ExternalBIOSEnable = true;
     
@@ -155,19 +155,21 @@ void grape::initialize_system(void) {
         return std::filesystem::exists(path);
     };
     
-    auto bios7i = cntnr_g.system_data_path / "bios7i.bin";
-    auto bios9i = cntnr_g.system_data_path / "bios9i.bin";
-    auto firmwarei = cntnr_g.system_data_path / "firmwarei.bin";
-    auto nandi = cntnr_g.system_data_path / "nandi.bin";
+    auto bios7i = cntnr_gr.system_data_path / "biosdsi7.bin";
+    auto bios9i = cntnr_gr.system_data_path / "biosdsi9.bin";
+    auto firmwarei = cntnr_gr.system_data_path / "dsifirmware.bin";
+    auto nandi = cntnr_gr.system_data_path / "dsinand.bin";
     
-    if (file_exists(bios7i) && file_exists(bios9i) && file_exists(firmwarei) && file_exists(nandi)) {
-        Config::DSiBIOS7Path = bios7i;
-        Config::DSiBIOS9Path = bios9i;
-        Config::DSiFirmwarePath = firmwarei;
-        Config::DSiNANDPath = nandi;
-    }
+    // if (file_exists(bios7i) && file_exists(bios9i) && file_exists(firmwarei) && file_exists(nandi)) {
+    //     Config::DSiBIOS7Path = bios7i;
+    //     Config::DSiBIOS9Path = bios9i;
+    //     Config::DSiFirmwarePath = firmwarei;
+    //     Config::DSiNANDPath = nandi;
+    // }
     
-    cntnr_g.inputs = 0;
+    Config::Save();
+    
+    cntnr_gr.inputs = 0;
 }
 
 void grape::destroy_system(void) {
@@ -185,8 +187,8 @@ void grape::insert_disc(std::string path) {
     grape::destroy_system();
     
     auto file_path{std::filesystem::path{path}};
-    cntnr_g.file_name_without_extension = file_path.stem();
-    cntnr_g.save_state_url = cntnr_g.save_states_path / cntnr_g.file_name_without_extension.append(".save");
+    cntnr_gr.file_name_without_extension = file_path.stem();
+    cntnr_gr.save_state_url = cntnr_gr.save_states_path / cntnr_gr.file_name_without_extension.append(".save");
     
     u32 game_length{0};
     u8* game_data{nullptr};
@@ -205,7 +207,7 @@ void grape::insert_disc(std::string path) {
     u32 save_length{0};
     u8* save_data{nullptr};
     
-    FILE* save_file = fopen(cntnr_g.save_state_url.c_str(), "rb");
+    FILE* save_file = fopen(cntnr_gr.save_state_url.c_str(), "rb");
     if (save_file) {
         fseek(save_file, 0, SEEK_END);
         save_length = (u32)ftell(save_file);
@@ -231,8 +233,8 @@ void grape::insert_disc(std::string path) {
     spec.channels = 2;
     spec.freq = 32768;
     
-    cntnr_g.device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
-    cntnr_g.stream = SDL_OpenAudioDeviceStream(cntnr_g.device, &spec, [](void* data, SDL_AudioStream* stream, int add, int total) {
+    cntnr_gr.device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+    cntnr_gr.stream = SDL_OpenAudioDeviceStream(cntnr_gr.device, &spec, [](void* data, SDL_AudioStream* stream, int add, int total) {
         (void)data;
         
         if (add <= 0)
@@ -248,36 +250,36 @@ void grape::insert_disc(std::string path) {
         
         SDL_PutAudioStreamData(stream, buf.data(), samples * 4);
     }, nil);
-    SDL_ResumeAudioStreamDevice(cntnr_g.stream);
+    SDL_ResumeAudioStreamDevice(cntnr_gr.stream);
 }
 
 bool grape::is_paused(bool change, bool set_paused) {
     if (change)
-        cntnr_g.paused.store(set_paused);
+        cntnr_gr.paused.store(set_paused);
     
     if (change && !set_paused)
-        cntnr_g.cv.notify_all();
+        cntnr_gr.cv.notify_all();
     
-    return cntnr_g.paused.load();
+    return cntnr_gr.paused.load();
 }
 
 bool grape::is_running(bool change, bool set_running) {
     if (change)
-        cntnr_g.running.store(set_running);
-    return cntnr_g.running.load();
+        cntnr_gr.running.store(set_running);
+    return cntnr_gr.running.load();
 }
 
 void grape::start(void) {
-    cntnr_g.thread = std::jthread([&](std::stop_token token) {
+    cntnr_gr.thread = std::jthread([&](std::stop_token token) {
         using namespace std::chrono;
         
         const auto frameDuration = duration<double>(1.0 / 60.0);
         
         while (!token.stop_requested()) {
             {
-                std::unique_lock lock(cntnr_g.mutex);
-                cntnr_g.cv.wait(lock, token, []() {
-                    return !cntnr_g.paused.load();
+                std::unique_lock lock(cntnr_gr.mutex);
+                cntnr_gr.cv.wait(lock, token, []() {
+                    return !cntnr_gr.paused.load();
                 });
                 
                 if (token.stop_requested())
@@ -286,7 +288,7 @@ void grape::start(void) {
             
             auto frameStart = steady_clock::now();
             
-            uint32_t _inputs = cntnr_g.inputs;
+            uint32_t _inputs = cntnr_gr.inputs;
             uint32_t inputsMask = 0xFFF;
             
             uint16_t sanitizedInputs = inputsMask ^ _inputs;
@@ -309,12 +311,12 @@ void grape::stop(void) {
     NDS::Stop();
     NDS::DeInit();
     
-    cntnr_g.thread.request_stop();
-    if (cntnr_g.thread.joinable())
-        cntnr_g.thread.join();
+    cntnr_gr.thread.request_stop();
+    if (cntnr_gr.thread.joinable())
+        cntnr_gr.thread.join();
     
-    cntnr_g.paused.store(false);
-    cntnr_g.running.store(false);
+    cntnr_gr.paused.store(false);
+    cntnr_gr.running.store(false);
 }
 
 int grape::framebuffer_height(void) {
@@ -330,11 +332,11 @@ void grape::video_buffer_callback(grape::VideoBufferCallback callback) {
 }
 
 void grape::press_button(uint32_t button) {
-    cntnr_g.inputs |= button;
+    cntnr_gr.inputs |= button;
 }
 
 void grape::release_button(uint32_t button) {
-    cntnr_g.inputs &= ~button;
+    cntnr_gr.inputs &= ~button;
 }
 
 void grape::touch_began(uint16_t x, uint16_t y) {
@@ -362,23 +364,28 @@ void grape::set_setting(SETTING setting, bool value) {
         default:
             break;
     }
+    
+    Config::Save();
 }
 
 void grape::set_setting(SETTING setting, int value) {
     switch (setting) {
         case SETTING::CONSOLE_MODEL:
-            NDS::SetConsoleType(value == 0 ? ConsoleType::DS : ConsoleType::DSi);
+            // Config::ConsoleType = value;
+            // NDS::SetConsoleType(value);
             break;
         default:
             break;
     }
+    
+    Config::Save();
 }
 
 
 // MARK: Platform
 namespace Platform
 {
-int IPCInstanceID;
+int IPCInstanceID = 0;
 
 void StopEmu() {}
 
@@ -558,17 +565,21 @@ FILE* OpenFile(std::string path, std::string mode, bool mustexist)
 }
 
 FILE* OpenLocalFile(std::string path, std::string mode) {
-    auto relative_path = cntnr_g.system_path / path;
+    auto relative_path = cntnr_gr.system_path / path;
     std::filesystem::path file_path;
     
     if (std::filesystem::exists(relative_path) || path.find(".bak") != std::string::npos)
         file_path = relative_path;
     else {
         if (path.find("wfcsettings") != std::string::npos)
-            file_path = cntnr_g.system_data_path / path;
+            file_path = cntnr_gr.system_data_path / path;
+        else if (path.find("melonDS") != std::string::npos)
+            file_path = cntnr_gr.system_path / path;
         else
             file_path = path;
     }
+    
+    printf("melonDS.ini = %s\n", file_path.c_str());
      
     return OpenFile(file_path.string(), mode);
 }
@@ -709,11 +720,11 @@ int LAN_RecvPacket(u8* data) {
 void Mic_Prepare() {}
 
 void WriteNDSSave(const u8* savebytes, u32 savelen, u32 writeoffset, u32 writelen) {
-    [[NSData dataWithBytes:savebytes length:savelen] writeToFile:[NSString stringWithCString:cntnr_g.save_state_url.c_str() encoding:NSUTF8StringEncoding] atomically:YES];
+    [[NSData dataWithBytes:savebytes length:savelen] writeToFile:[NSString stringWithCString:cntnr_gr.save_state_url.c_str() encoding:NSUTF8StringEncoding] atomically:YES];
 }
 
 void WriteGBASave(const u8* savebytes, u32 savelen, u32 writeoffset, u32 writelen) {
-    [[NSData dataWithBytes:savebytes length:savelen] writeToFile:[NSString stringWithCString:cntnr_g.save_state_url.c_str() encoding:NSUTF8StringEncoding] atomically:YES];
+    [[NSData dataWithBytes:savebytes length:savelen] writeToFile:[NSString stringWithCString:cntnr_gr.save_state_url.c_str() encoding:NSUTF8StringEncoding] atomically:YES];
 }
 
 void Camera_Start(int number) {}
