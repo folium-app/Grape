@@ -183,8 +183,8 @@ public actor GrapeSystem {
         switch value {
         case let boolValue as Bool:
             grape.set_bool_setting(setting, boolValue)
-        case let int32Value as Int32:
-            grape.set_int_setting(setting, int32Value)
+        case let intValue as Int:
+            grape.set_int_setting(setting, Int32(intValue))
         default:
             break
         }

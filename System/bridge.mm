@@ -181,8 +181,6 @@ void grape::initialize_system(void) {
     Config::BIOS9Path = cntnr_gr.system_data_path / "biosnds9.bin";
     Config::FirmwarePath = cntnr_gr.system_data_path / "dsfirmware.bin";
     
-    Config::ConsoleType = ConsoleType::DS;
-    
     auto file_exists = [](std::filesystem::path path) {
         return std::filesystem::exists(path);
     };
@@ -274,69 +272,49 @@ void grape::insert_disc(std::string path) {
     spec.channels = 2;
     spec.freq = 48000;
 
-    cntnr_gr.stream = SDL_OpenAudioDeviceStream(
-        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
-        &spec,
-        [](void*, SDL_AudioStream* stream, int add, int) {
-            constexpr int bytesPerFrame = sizeof(s16) * 2;
-
-            if (add <= 0)
-                return;
-
-            const int outFrames = add / bytesPerFrame;
-
-            // Calculate the number of input samples required.
-            const int inFrames = AudioOut_GetNumSamples(outFrames);
-
-            if (inFrames <= 0 || inFrames > 1024)
-                return;
-
-            s16 input[1024 * 2];
-            std::vector<s16> output(outFrames * 2);
-
-            int numIn;
-
-            SDL_LockMutex(cntnr_gr.sdl_mutex);
-            numIn = SPU::ReadOutput(input, inFrames);
-            SDL_SignalCondition(cntnr_gr.condition);
-            SDL_UnlockMutex(cntnr_gr.sdl_mutex);
-
-            if (numIn < 1 || false)
-            {
-                std::fill(output.begin(), output.end(), 0);
+    cntnr_gr.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, [](void*, SDL_AudioStream* stream, int add, int) {
+        constexpr int bytesPerFrame = sizeof(s16) * 2;
+        
+        if (add <= 0)
+            return;
+        
+        const int outFrames = add / bytesPerFrame;
+        
+        // Calculate the number of input samples required.
+        const int inFrames = AudioOut_GetNumSamples(outFrames);
+        
+        if (inFrames <= 0 || inFrames > 1024)
+            return;
+        
+        s16 input[1024 * 2];
+        std::vector<s16> output(outFrames * 2);
+        
+        int numIn;
+        
+        SDL_LockMutex(cntnr_gr.sdl_mutex);
+        numIn = SPU::ReadOutput(input, inFrames);
+        SDL_SignalCondition(cntnr_gr.condition);
+        SDL_UnlockMutex(cntnr_gr.sdl_mutex);
+        
+        if (numIn < 1 || false)
+            std::fill(output.begin(), output.end(), 0);
+        else {
+            constexpr int margin = 6;
+            
+            if (numIn < inFrames - margin) {
+                const int last = numIn - 1;
+                
+                for (int i = numIn; i < inFrames - margin; i++)
+                    reinterpret_cast<u32*>(input)[i] = reinterpret_cast<u32*>(input)[last];
+                
+                numIn = inFrames - margin;
             }
-            else
-            {
-                constexpr int margin = 6;
-
-                if (numIn < inFrames - margin)
-                {
-                    const int last = numIn - 1;
-
-                    for (int i = numIn; i < inFrames - margin; i++)
-                        reinterpret_cast<u32*>(input)[i] =
-                            reinterpret_cast<u32*>(input)[last];
-
-                    numIn = inFrames - margin;
-                }
-
-                AudioOut_Resample(
-                    input,
-                    numIn,
-                    output.data(),
-                    outFrames,
-                    Config::AudioVolume
-                );
-            }
-
-            SDL_PutAudioStreamData(
-                stream,
-                output.data(),
-                outFrames * bytesPerFrame
-            );
-        },
-        nullptr
-    );
+            
+            AudioOut_Resample(input, numIn, output.data(), outFrames, Config::AudioVolume);
+        }
+        
+        SDL_PutAudioStreamData(stream, output.data(), outFrames * bytesPerFrame);
+    }, nullptr);
 
     SDL_ResumeAudioStreamDevice(cntnr_gr.stream);
 }
@@ -483,6 +461,7 @@ void grape::set_int_setting(grape::SETTING setting, int value) {
     switch (setting) {
         case grape::SETTING::MODEL:
             Config::ConsoleType = value;
+            NDS::SetConsoleType(Config::ConsoleType);
             break;
         case grape::SETTING::DSI_BATTERY_LEVEL:
             Config::DSiBatteryLevel = value;
@@ -702,8 +681,7 @@ FILE* OpenLocalFile(std::string path, std::string mode) {
         else
             file_path = path;
     }
-    
-    printf("melonDS.ini = %s\n", file_path.c_str());
+
      
     return OpenFile(file_path.string(), mode);
 }
