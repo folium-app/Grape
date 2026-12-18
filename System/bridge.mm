@@ -97,9 +97,43 @@ private:
     uint32_t* buffer;
 };
 
+int AudioOut_SampleFrac = 0;
+int AudioOut_GetNumSamples(int outlen)
+{
+    float f_len_in = (outlen * 32823.6328125) / (float)48000;
+    f_len_in += AudioOut_SampleFrac;
+    int len_in = (int)floor(f_len_in);
+    AudioOut_SampleFrac = f_len_in - len_in;
+
+    return len_in;
+}
+
+void AudioOut_Resample(s16* inbuf, int inlen, s16* outbuf, int outlen, int volume)
+{
+    float res_incr = inlen / (float)outlen;
+    float res_timer = 0;
+    int res_pos = 0;
+
+    for (int i = 0; i < outlen; i++)
+    {
+        outbuf[i*2  ] = (inbuf[res_pos*2  ] * volume) >> 8;
+        outbuf[i*2+1] = (inbuf[res_pos*2+1] * volume) >> 8;
+
+        res_timer += res_incr;
+        while (res_timer >= 1.0)
+        {
+            res_timer -= 1.0;
+            res_pos++;
+        }
+    }
+}
+
 struct cntnr_gr {
     SDL_AudioDeviceID device{0};
     SDL_AudioStream* stream{nullptr};
+    
+    SDL_Condition* condition{nullptr};
+    SDL_Mutex* sdl_mutex{nullptr};
     
     std::jthread thread;
     std::atomic<bool> paused, running;
@@ -148,8 +182,6 @@ void grape::initialize_system(void) {
     Config::FirmwarePath = cntnr_gr.system_data_path / "dsfirmware.bin";
     
     Config::ConsoleType = ConsoleType::DS;
-    // Config::DirectBoot = false;
-    Config::ExternalBIOSEnable = true;
     
     auto file_exists = [](std::filesystem::path path) {
         return std::filesystem::exists(path);
@@ -160,12 +192,17 @@ void grape::initialize_system(void) {
     auto firmwarei = cntnr_gr.system_data_path / "dsifirmware.bin";
     auto nandi = cntnr_gr.system_data_path / "dsinand.bin";
     
-    // if (file_exists(bios7i) && file_exists(bios9i) && file_exists(firmwarei) && file_exists(nandi)) {
-    //     Config::DSiBIOS7Path = bios7i;
-    //     Config::DSiBIOS9Path = bios9i;
-    //     Config::DSiFirmwarePath = firmwarei;
-    //     Config::DSiNANDPath = nandi;
-    // }
+    if (file_exists(bios7i))
+        Config::DSiBIOS7Path = bios7i.string();
+    
+    if (file_exists(bios9i))
+        Config::DSiBIOS9Path = bios9i.string();
+    
+    if (file_exists(firmwarei))
+        Config::DSiFirmwarePath = firmwarei.string();
+    
+    if (file_exists(nandi))
+        Config::DSiNANDPath = nandi.string();
     
     Config::Save();
     
@@ -227,29 +264,80 @@ void grape::insert_disc(std::string path) {
     SDL_SetMainReady();
     SDL_InitSubSystem(SDL_INIT_AUDIO);
     
+    cntnr_gr.condition = SDL_CreateCondition();
+    cntnr_gr.sdl_mutex = SDL_CreateMutex();
+    
     SDL_AudioSpec spec;
     SDL_zero(spec);
+
     spec.format = SDL_AUDIO_S16;
     spec.channels = 2;
-    spec.freq = 32768;
-    
-    cntnr_gr.device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
-    cntnr_gr.stream = SDL_OpenAudioDeviceStream(cntnr_gr.device, &spec, [](void* data, SDL_AudioStream* stream, int add, int total) {
-        (void)data;
-        
-        if (add <= 0)
-            return;
-        
-        std::vector<s16> buf(0x1000);
-        std::fill(buf.begin(), buf.end(), 0);
-        
-        u32 availableBytes = SPU::GetOutputSize();
-        availableBytes = MAX(availableBytes, (u32)(buf.size() / (2 * sizeof(int16_t))));
-        
-        int samples = SPU::ReadOutput(buf.data(), availableBytes);
-        
-        SDL_PutAudioStreamData(stream, buf.data(), samples * 4);
-    }, nil);
+    spec.freq = 48000;
+
+    cntnr_gr.stream = SDL_OpenAudioDeviceStream(
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+        &spec,
+        [](void*, SDL_AudioStream* stream, int add, int) {
+            constexpr int bytesPerFrame = sizeof(s16) * 2;
+
+            if (add <= 0)
+                return;
+
+            const int outFrames = add / bytesPerFrame;
+
+            // Calculate the number of input samples required.
+            const int inFrames = AudioOut_GetNumSamples(outFrames);
+
+            if (inFrames <= 0 || inFrames > 1024)
+                return;
+
+            s16 input[1024 * 2];
+            std::vector<s16> output(outFrames * 2);
+
+            int numIn;
+
+            SDL_LockMutex(cntnr_gr.sdl_mutex);
+            numIn = SPU::ReadOutput(input, inFrames);
+            SDL_SignalCondition(cntnr_gr.condition);
+            SDL_UnlockMutex(cntnr_gr.sdl_mutex);
+
+            if (numIn < 1 || false)
+            {
+                std::fill(output.begin(), output.end(), 0);
+            }
+            else
+            {
+                constexpr int margin = 6;
+
+                if (numIn < inFrames - margin)
+                {
+                    const int last = numIn - 1;
+
+                    for (int i = numIn; i < inFrames - margin; i++)
+                        reinterpret_cast<u32*>(input)[i] =
+                            reinterpret_cast<u32*>(input)[last];
+
+                    numIn = inFrames - margin;
+                }
+
+                AudioOut_Resample(
+                    input,
+                    numIn,
+                    output.data(),
+                    outFrames,
+                    Config::AudioVolume
+                );
+            }
+
+            SDL_PutAudioStreamData(
+                stream,
+                output.data(),
+                outFrames * bytesPerFrame
+            );
+        },
+        nullptr
+    );
+
     SDL_ResumeAudioStreamDevice(cntnr_gr.stream);
 }
 
@@ -355,10 +443,20 @@ void grape::set_context(void* context) {
     grape::context = context;
 }
 
-
-void grape::set_setting(SETTING setting, bool value) {
+void grape::set_bool_setting(grape::SETTING setting, bool value) {
+    Config::Load();
+    
     switch (setting) {
-        case SETTING::SKIP_BOOT_SCREEN:
+        case grape::SETTING::EXTERNAL_BIOS:
+            Config::ExternalBIOSEnable = value;
+            break;
+        case grape::SETTING::DS_BATTERY:
+            Config::DSBatteryLevelOkay = value;
+            break;
+        case grape::SETTING::DSI_BATTERY_CHARGING:
+            Config::DSiBatteryCharging = value;
+            break;
+        case grape::SETTING::SKIP_BOOT_SCREEN:
             Config::DirectBoot = value;
             break;
         default:
@@ -368,12 +466,38 @@ void grape::set_setting(SETTING setting, bool value) {
     Config::Save();
 }
 
-void grape::set_setting(SETTING setting, int value) {
+void grape::set_bool_setting(grape::SETTING setting, bool value, int index) {
+    Config::Load();
+    
     switch (setting) {
-        case SETTING::CONSOLE_MODEL:
-            // Config::ConsoleType = value;
-            // NDS::SetConsoleType(value);
+        default:
             break;
+    }
+    
+    Config::Save();
+}
+
+void grape::set_int_setting(grape::SETTING setting, int value) {
+    Config::Load();
+    
+    switch (setting) {
+        case grape::SETTING::MODEL:
+            Config::ConsoleType = value;
+            break;
+        case grape::SETTING::DSI_BATTERY_LEVEL:
+            Config::DSiBatteryLevel = value;
+            break;
+        default:
+            break;
+    }
+    
+    Config::Save();
+}
+
+void grape::set_uint32_setting(uint32_t value, int index) {
+    Config::Load();
+    
+    switch (index) {
         default:
             break;
     }

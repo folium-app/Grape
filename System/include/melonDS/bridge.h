@@ -38,10 +38,20 @@ void* context;
 void set_context(void* context);
 
 enum class SETTING {
-    SKIP_BOOT_SCREEN = 0,
-    CONSOLE_MODEL = 1
+    MODEL = 0,
+    EXTERNAL_BIOS = 1,
+    
+    DSI_NAND = 2,
+    
+    DS_BATTERY = 3,
+    DSI_BATTERY_LEVEL = 3,
+    DSI_BATTERY_CHARGING = 4,
+    
+    SKIP_BOOT_SCREEN = 5
 };
 
-void set_setting(SETTING, bool);
-void set_setting(SETTING, int);
+void set_bool_setting(SETTING, bool);
+void set_bool_setting(SETTING, bool, int);
+void set_int_setting(SETTING, int);
+void set_uint32_setting(uint32_t, int);
 }

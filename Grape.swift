@@ -68,11 +68,11 @@ public actor GrapeSystem {
         
         let filesWithExtensions = [
             NintendoDSSystemFile(extension: "bin", name: "biosnds7"),
-            // NintendoDSSystemFile(extension: "bin", name: "biosdsi7"),
+            NintendoDSSystemFile(extension: "bin", name: "biosdsi7"),
             NintendoDSSystemFile(extension: "bin", name: "biosnds9"),
-            // NintendoDSSystemFile(extension: "bin", name: "biosdsi9"),
+            NintendoDSSystemFile(extension: "bin", name: "biosdsi9"),
             NintendoDSSystemFile(extension: "bin", name: "dsfirmware"),
-            // NintendoDSSystemFile(extension: "bin", name: "dsifirmware"),
+            NintendoDSSystemFile(extension: "bin", name: "dsifirmware"),
             // NintendoDSSystemFile(extension: "bin", name: "dsinand")
         ]
         
@@ -179,12 +179,12 @@ public actor GrapeSystem {
     }
     
     
-    public func setSetting<T>(setting: grape.SETTING, value: T) {
+    public func setSetting<T>(setting: grape.SETTING, value: T, index: Int32 = 0) {
         switch value {
-        case let boolSetting as Bool:
-            grape.set_setting(setting, boolSetting)
-        case let intSetting as Int:
-            grape.set_setting(setting, Int32(intSetting))
+        case let boolValue as Bool:
+            grape.set_bool_setting(setting, boolValue)
+        case let int32Value as Int32:
+            grape.set_int_setting(setting, int32Value)
         default:
             break
         }
